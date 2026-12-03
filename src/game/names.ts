@@ -68,7 +68,7 @@ const AURELIA: Pool = {
   },
   p: {
     names: [
-      "Toma|Toma, a farmer's son", "Wren|Wren, the miller's daughter", 'Old Hob|Old Hob, a veteran of three wars',
+      "Toma|Toma, a farmer's son", "Linnet|Linnet, the miller's daughter", 'Old Hob|Old Hob, a veteran of three wars',
       'Pell|Pell, who joined for the bread', "Ansel|Ansel, a blacksmith's apprentice", 'Mira|Mira, a shepherdess with a sling',
       'Cob|Cob, the tavern brawler', 'Jory|Jory, barely sixteen', 'Bertram|Bertram, a former monk',
       'Lise|Lise, the fletcher', 'Dunstan|Dunstan, a stonecutter', 'Edda|Edda, a widow seeking vengeance',
@@ -103,7 +103,7 @@ const OBSIDIAN: Pool = {
     ],
   },
   q: {
-    names: ['Empress Morgath|Morgath, the Pale Empress', 'Queen Vessaria|Queen Vessaria of Thorns', 'Queen Ysolde|Ysolde the Hollow Crown'],
+    names: ['Empress Morgath|Morgath of the Black Veil', 'Queen Sarvane|Queen Sarvane of Thorns', 'Queen Yrsa|Yrsa the Hollow Crown'],
     traits: [
       'Speaks only in whispers; armies kneel anyway.',
       'Her laughter has ended more wars than her blade.',
@@ -112,7 +112,7 @@ const OBSIDIAN: Pool = {
   },
   b: {
     names: [
-      'Hierophant Skarn|Hierophant Skarn of the Ashen Rite', 'Abbot Mordecai|Abbot Mordecai the Hollow',
+      'Hierophant Skoll|Hierophant Skoll of the Ashen Rite', 'Abbot Mordecai|Abbot Mordecai the Hollow',
       'Cardinal Vex|Cardinal Vex, the Smiling Knife', 'Seer Olgrith|Seer Olgrith of the Blind Eye',
       'Priest Kazimir|Priest Kazimir of Cinders',
     ],

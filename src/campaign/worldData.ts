@@ -7,22 +7,22 @@ import type { WorldChest, WorldLocation, WorldNpc, WorldPatrol } from './types';
 export const WORLD_SIZE = 220;
 export const WORLD_HALF = 104; // hero is clamped inside this
 
-export const HERO_START: [number, number] = [0, 78];
+export const HERO_START: [number, number] = [0, 62];
 
 export const LOCATIONS: WorldLocation[] = [
   { id: 'aurelia', kind: 'capital', name: 'Sunspire, Capital of Aurelia', pos: [0, 86], radius: 9, theme: 'plains',
     blurb: 'Your golden capital. Recruit, resupply and honour the fallen.' },
-  { id: 'thornfield', kind: 'stronghold', name: 'Thornfield Crossing', pos: [-18, 46], radius: 8, theme: 'plains', chapter: 1,
+  { id: 'thornfield', kind: 'stronghold', name: 'Thornfield Crossing', pos: [-18, 46], radius: 8, theme: 'plains', chapter: 1, retreat: [-10, 57],
     blurb: 'A Dominion raiding camp squats on the border bridge.' },
-  { id: 'blackwood', kind: 'stronghold', name: 'Blackwood Fort', pos: [-62, 12], radius: 8, theme: 'forest', chapter: 2, requires: ['thornfield'],
+  { id: 'blackwood', kind: 'stronghold', name: 'Blackwood Fort', pos: [-62, 12], radius: 8, theme: 'forest', chapter: 2, requires: ['thornfield'], retreat: [-46, 2],
     blurb: 'A palisade fort hidden in the old forest.' },
-  { id: 'ironmoor', kind: 'stronghold', name: 'Ironmoor Mines', pos: [52, 16], radius: 8, theme: 'moor', chapter: 3, requires: ['thornfield'],
+  { id: 'ironmoor', kind: 'stronghold', name: 'Ironmoor Mines', pos: [52, 16], radius: 8, theme: 'moor', chapter: 3, requires: ['thornfield'], retreat: [54, 25.5],
     blurb: 'The Dominion forges its iron here, day and night.' },
-  { id: 'abbey', kind: 'stronghold', name: 'The Ashen Abbey', pos: [66, -34], radius: 8, theme: 'abbey', chapter: 4, requires: ['ironmoor'],
+  { id: 'abbey', kind: 'stronghold', name: 'The Ashen Abbey', pos: [66, -34], radius: 8, theme: 'abbey', chapter: 4, requires: ['ironmoor'], retreat: [66, -20],
     blurb: 'A burned abbey where dark prelates chant.' },
-  { id: 'frostgate', kind: 'stronghold', name: 'Frostgate Keep', pos: [-56, -46], radius: 8, theme: 'snow', chapter: 5, requires: ['blackwood'],
+  { id: 'frostgate', kind: 'stronghold', name: 'Frostgate Keep', pos: [-56, -46], radius: 8, theme: 'snow', chapter: 5, requires: ['blackwood'], retreat: [-56, -30],
     blurb: 'The Pale Empress guards the mountain pass.' },
-  { id: 'throne', kind: 'stronghold', name: 'The Black Throne', pos: [0, -84], radius: 10, theme: 'throne', chapter: 6, requires: ['abbey', 'frostgate'],
+  { id: 'throne', kind: 'stronghold', name: 'The Black Throne', pos: [0, -84], radius: 10, theme: 'throne', chapter: 6, requires: ['abbey', 'frostgate'], retreat: [22, -83],
     blurb: 'The Dread Lord waits at the heart of the Dominion.' },
   { id: 'millbrook', kind: 'village', name: 'Millbrook', pos: [30, 58], radius: 7, theme: 'plains',
     blurb: 'A farming village loyal to the crown.' },

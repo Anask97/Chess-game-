@@ -1,43 +1,59 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
 import { bannerTex, groundTex, softDot, stoneTex } from './textures';
 import { cinema, tickCinema } from './cinema';
 import { play } from '../audio/sound';
+import { useLook } from './battlelife/useLook';
 
 function Sky() {
+  const look = useLook();
   const mat = useMemo(
     () =>
       new THREE.ShaderMaterial({
         side: THREE.BackSide,
         depthWrite: false,
         fog: false,
-        uniforms: { uFlash: { value: 0 }, uTime: { value: 0 } },
+        uniforms: {
+          uFlash: { value: 0 },
+          uTime: { value: 0 },
+          uHorizon: { value: new THREE.Color() },
+          uMid: { value: new THREE.Color() },
+          uZenith: { value: new THREE.Color() },
+          uStars: { value: 0.6 },
+        },
         vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
         fragmentShader: `
-          varying vec3 vDir; uniform float uFlash; uniform float uTime;
+          varying vec3 vDir; uniform float uFlash; uniform float uTime; uniform vec3 uHorizon; uniform vec3 uMid; uniform vec3 uZenith; uniform float uStars;
           float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
           float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
             return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
           void main(){
             float h = vDir.y;
-            vec3 horizon = vec3(0.32, 0.09, 0.07);
-            vec3 mid = vec3(0.09, 0.04, 0.07);
-            vec3 zenith = vec3(0.015, 0.015, 0.035);
+            vec3 horizon = uHorizon;
+            vec3 mid = uMid;
+            vec3 zenith = uZenith;
             vec3 col = mix(horizon, mid, smoothstep(-0.05, 0.18, h));
             col = mix(col, zenith, smoothstep(0.15, 0.7, h));
             vec2 uv = vDir.xz / (h + 0.35) * 2.0;
             float clouds = noise(uv + uTime*0.01) * 0.6 + noise(uv*2.3 - uTime*0.015) * 0.4;
             col *= 0.75 + clouds * 0.45;
             float stars = step(0.997, hash(floor(vDir.xz * 300.0 + vDir.y * 200.0))) * smoothstep(0.25, 0.6, h);
-            col += stars * 0.6;
+            col += stars * uStars;
             col += vec3(0.55, 0.6, 0.85) * uFlash * (0.4 + clouds);
             gl_FragColor = vec4(col, 1.0);
           }`,
       }),
     [],
   );
+  useEffect(() => {
+    // the shader works in raw (sRGB-looking) values, as the original constants did
+    (mat.uniforms.uHorizon.value as THREE.Color).set(look.skyHorizon).convertLinearToSRGB();
+    (mat.uniforms.uMid.value as THREE.Color).set(look.skyMid).convertLinearToSRGB();
+    (mat.uniforms.uZenith.value as THREE.Color).set(look.skyZenith).convertLinearToSRGB();
+    mat.uniforms.uStars.value = look.stars;
+  }, [look, mat]);
   useFrame(({ clock }) => {
     mat.uniforms.uFlash.value = cinema.lightning;
     mat.uniforms.uTime.value = clock.elapsedTime;
@@ -50,28 +66,32 @@ function Sky() {
 }
 
 function Mountains() {
-  const peaks = useMemo(() => {
-    const out: { x: number; z: number; h: number; r: number }[] = [];
-    for (let i = 0; i < 46; i++) {
-      const a = (i / 46) * Math.PI * 2 + Math.random() * 0.1;
+  const look = useLook();
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const N = 46;
+  const geo = useMemo(() => new THREE.ConeGeometry(1, 1, 5), []);
+  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#120c10', roughness: 1, flatShading: true }), []);
+  useLayoutEffect(() => {
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2 + Math.random() * 0.1;
       const d = 55 + Math.random() * 35;
-      out.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, h: 10 + Math.random() * 22, r: 8 + Math.random() * 10 });
+      const h = 10 + Math.random() * 22;
+      const r = 8 + Math.random() * 10;
+      m.compose(new THREE.Vector3(Math.cos(a) * d, h / 2 - 1.5, Math.sin(a) * d), q, new THREE.Vector3(r, h, r));
+      ref.current?.setMatrixAt(i, m);
     }
-    return out;
+    if (ref.current) ref.current.instanceMatrix.needsUpdate = true;
   }, []);
-  return (
-    <group>
-      {peaks.map((p, i) => (
-        <mesh key={i} position={[p.x, p.h / 2 - 1.5, p.z]}>
-          <coneGeometry args={[p.r, p.h, 5]} />
-          <meshStandardMaterial color="#120c10" roughness={1} flatShading />
-        </mesh>
-      ))}
-    </group>
-  );
+  useEffect(() => {
+    mat.color.set(look.mountains);
+  }, [look, mat]);
+  return <instancedMesh ref={ref} args={[geo, mat, N]} frustumCulled={false} raycast={() => null} />;
 }
 
 function Platform() {
+  const look = useLook();
   const stone = useMemo(() => {
     const t = stoneTex().clone();
     t.needsUpdate = true;
@@ -85,6 +105,11 @@ function Platform() {
     return new THREE.MeshStandardMaterial({ map: t, color: '#7a706a', roughness: 0.95 });
   }, []);
   const ground = useMemo(() => new THREE.MeshStandardMaterial({ map: groundTex(), color: '#7a6a66', roughness: 1 }), []);
+  useEffect(() => {
+    ground.color.set(look.ground);
+    stone.color.set(look.stone);
+    stone2.color.set(look.stone).multiplyScalar(0.78);
+  }, [look, ground, stone, stone2]);
   return (
     <group>
       <mesh position={[0, -1.05, 0]} rotation={[0, Math.PI / 8, 0]} material={stone} receiveShadow castShadow>
@@ -220,6 +245,7 @@ function Banner({ position, side }: { position: [number, number, number]; side: 
 }
 
 function Embers() {
+  const look = useLook();
   const N = 220;
   const ref = useRef<THREE.Points>(null);
   const data = useMemo(() => {
@@ -247,6 +273,10 @@ function Embers() {
       }),
     [],
   );
+  useEffect(() => {
+    mat.color.set(look.ember);
+    mat.opacity = look.emberOpacity;
+  }, [look, mat]);
   useFrame(({ clock }, delta) => {
     const d = Math.min(delta, 0.05);
     const t = clock.elapsedTime;
@@ -274,6 +304,27 @@ function Lights() {
   const hemi = useRef<THREE.HemisphereLight>(null);
   const amb = useRef<THREE.AmbientLight>(null);
   const key = useRef<THREE.DirectionalLight>(null);
+  const rim = useRef<THREE.DirectionalLight>(null);
+  const look = useLook();
+  const scene = useThree((s) => s.scene);
+  useEffect(() => {
+    hemi.current?.color.set(look.hemiSky);
+    hemi.current?.groundColor.set(look.hemiGround);
+    amb.current?.color.set(look.ambient);
+    if (key.current) {
+      key.current.color.set(look.keyColor);
+      key.current.intensity = look.keyI;
+    }
+    if (rim.current) {
+      rim.current.color.set(look.rimColor);
+      rim.current.intensity = look.rimI;
+    }
+    if (scene.fog instanceof THREE.FogExp2) {
+      scene.fog.color.set(look.fog);
+      scene.fog.density = look.fogDensity;
+    }
+    if (scene.background instanceof THREE.Color) scene.background.set(look.bg);
+  }, [look, scene]);
   const nextBolt = useRef(performance.now() + 9000);
   const { size } = useThree();
   const mobile = Math.min(size.width, size.height) < 600;
@@ -286,7 +337,7 @@ function Lights() {
       setTimeout(() => (cinema.lightning = Math.max(cinema.lightning, 0.7)), 140);
       setTimeout(() => play('thunder', 0.7), 400 + Math.random() * 900);
     }
-    if (hemi.current) hemi.current.intensity = 0.55 + cinema.lightning * 2.2;
+    if (hemi.current) hemi.current.intensity = look.hemiI + cinema.lightning * 2.2;
     if (amb.current) amb.current.intensity = 0.22 + cinema.flash * 0.9;
   });
   return (
@@ -310,7 +361,7 @@ function Lights() {
         shadow-bias={-0.0004}
         shadow-normalBias={0.02}
       />
-      <directionalLight position={[-9, 6, -9]} intensity={1.6} color="#6a8cff" />
+      <directionalLight ref={rim} position={[-9, 6, -9]} intensity={1.6} color="#6a8cff" />
       <directionalLight position={[0, 3, 12]} intensity={0.35} color="#ffb070" />
       <Environment resolution={128} frames={1}>
         <Lightformer intensity={2.2} color="#ffcf8a" position={[5, 6, 5]} scale={[8, 4, 1]} form="rect" target={[0, 0, 0]} />
@@ -342,8 +393,9 @@ export function World() {
       ).map((p, i) => (
         <Brazier key={i} position={p} />
       ))}
-      <Banner position={[-3.2, -1.5, 7.6]} side="w" />
-      <Banner position={[2.0, -1.5, 7.6]} side="w" />
+      {/* Aurelia's standards flank the board so a low camera never looks through them */}
+      <Banner position={[-8.0, -1.5, 4.6]} side="w" />
+      <Banner position={[6.7, -1.5, 4.6]} side="w" />
       <Banner position={[3.2, -1.5, -7.6]} side="b" />
       <Banner position={[-2.0, -1.5, -7.6]} side="b" />
       <Embers />

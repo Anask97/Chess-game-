@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, animate } from 'framer-motion';
 import { useGame } from '../store/gameStore';
+import { useCampaign } from '../campaign/store';
 import { BALANCE } from '../game/cards';
 import type { Side } from '../game/types';
 import { CardBack } from './CardView';
@@ -103,7 +104,12 @@ export function Hud() {
   const toggleChronicle = useGame((s) => s.toggleChronicle);
   const backToTitle = useGame((s) => s.backToTitle);
   const startGame = useGame((s) => s.startGame);
+  const kind = useGame((s) => s.battle?.kind);
+  const crowns = useCampaign((s) => s.crowns);
   const [menu, setMenu] = useState(false);
+  const [confirmRetreat, setConfirmRetreat] = useState(false);
+  const campaign = kind === 'story' || kind === 'skirmish';
+  const cost = Math.min(5, crowns);
 
   let label = 'Your move';
   if (turn === 'b') label = thinking ? 'Dominion is deliberating…' : 'The Dominion acts…';
@@ -125,29 +131,70 @@ export function Hud() {
             <button className="icon-btn chron-btn" onClick={() => toggleChronicle()} title="War Chronicle">
               📜
             </button>
-            <button className="icon-btn" onClick={() => setMenu((m) => !m)} title="Menu">
+            <button
+              className="icon-btn"
+              onClick={() => {
+                setMenu((m) => !m);
+                setConfirmRetreat(false);
+              }}
+              title="Menu"
+            >
               ☰
             </button>
           </div>
           <AnimatePresence>
             {menu && (
               <motion.div className="menu" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                <button
-                  onClick={() => {
-                    setMenu(false);
-                    startGame();
-                  }}
-                >
-                  New War
-                </button>
-                <button
-                  onClick={() => {
-                    setMenu(false);
-                    backToTitle();
-                  }}
-                >
-                  Retreat to Title
-                </button>
+                {campaign ? (
+                  confirmRetreat ? (
+                    <>
+                      <div className="menu-note">
+                        Sound the retreat? The enemy keeps the ground{cost > 0 ? ` and the baggage train loses ${cost} ${cost === 1 ? 'crown' : 'crowns'}` : ''}. No soldier is lost.
+                      </div>
+                      <button
+                        onClick={() => {
+                          setMenu(false);
+                          setConfirmRetreat(false);
+                          useCampaign.getState().resolveBattle();
+                        }}
+                      >
+                        Yes, retreat
+                      </button>
+                      <button onClick={() => setConfirmRetreat(false)}>Fight on</button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => {
+                          setMenu(false);
+                          useCampaign.getState().retryBattle();
+                        }}
+                      >
+                        Restart battle
+                      </button>
+                      <button onClick={() => setConfirmRetreat(true)}>Retreat to the realm</button>
+                    </>
+                  )
+                ) : (
+                  <>
+                    <button
+                      onClick={() => {
+                        setMenu(false);
+                        startGame(useGame.getState().battle ?? undefined);
+                      }}
+                    >
+                      New War
+                    </button>
+                    <button
+                      onClick={() => {
+                        setMenu(false);
+                        backToTitle();
+                      }}
+                    >
+                      Retreat to Title
+                    </button>
+                  </>
+                )}
               </motion.div>
             )}
           </AnimatePresence>

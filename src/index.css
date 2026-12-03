@@ -345,6 +345,14 @@ button {
   letter-spacing: 0.1em;
   border-radius: 4px;
 }
+.menu-note {
+  max-width: 230px;
+  padding: 6px 10px 2px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--parch);
+  opacity: 0.85;
+}
 .menu button:hover {
   background: rgba(227, 180, 90, 0.15);
   color: var(--gold-hi);

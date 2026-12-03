@@ -301,19 +301,73 @@ const recipes: Record<string, () => Buf> = {
     }
     return normalize(b.subarray(0, b.length - fade) as Buf, 0.5);
   },
+  realm() {
+    // Seamless 14s loop for the open world: wind over grass and a few birds. No drums.
+    const len = 14;
+    const b = make(len);
+    const w = make(len);
+    for (let i = 0; i < w.length; i++) w[i] = noise();
+    lowpass(w, 620);
+    lowpass(w, 900);
+    for (let i = 0; i < w.length; i++) {
+      const s = i / SR;
+      const m = 0.5 + 0.3 * Math.sin((2 * Math.PI * s) / len) + 0.2 * Math.sin((2 * Math.PI * 2 * s) / len + 2);
+      b[i] += w[i] * m * 1.6;
+    }
+    const chirp = (f: number, n: number) => {
+      const t = make(0.12 * n + 0.1);
+      for (let k = 0; k < n; k++) mixInto(t, tone(0.09, f * (1 + 0.08 * k), f * 1.35, 0.01, 0.03), 0.6, k * 0.12);
+      return t;
+    };
+    const calls: [number, number, number][] = [[1.2, 2900, 3], [3.4, 3600, 2], [5.9, 2500, 4], [8.1, 3300, 2], [9.0, 3900, 3], [11.6, 2700, 3]];
+    calls.forEach(([at, f, n]) => mixInto(b, chirp(f, n), 0.1, at));
+    const fade = Math.floor(SR * 0.5);
+    for (let i = 0; i < fade; i++) {
+      const a = i / fade;
+      b[i] = b[i] * a + b[b.length - fade + i] * (1 - a);
+    }
+    return normalize(b.subarray(0, b.length - fade) as Buf, 0.42);
+  },
 };
 
 export type SoundName = keyof typeof recipes;
 
-const howls: Partial<Record<string, Howl>> = {};
-let ambientHowl: Howl | null = null;
-let ready = false;
+/** Which bed of sound plays under the screen: war drums for the board, wind and birds for the realm. */
+export type Ambience = 'battle' | 'world' | 'quiet';
 
+const LOOPS = ['ambient', 'realm'];
+const howls: Partial<Record<string, Howl>> = {};
+let drumsHowl: Howl | null = null;
+let realmHowl: Howl | null = null;
+let ready = false;
+let ambience: Ambience = 'battle';
+let muted = false;
+
+function loop(h: Howl | null, to: number, ms: number) {
+  // act only on a loaded loop (Howler's pre-load queue would replay stale fades); onload re-applies the wish
+  if (!h || h.state() !== 'loaded') return;
+  try {
+    if (to > 0 && !h.playing()) {
+      h.volume(0);
+      h.play();
+    }
+    if (h.playing()) h.fade(h.volume(), to, ms);
+  } catch {
+    /* audio is never worth a crash */
+  }
+}
+
+function applyAmbience(ms: number) {
+  loop(drumsHowl, ambience === 'battle' ? 0.45 : ambience === 'quiet' ? 0.2 : 0, ms);
+  loop(realmHowl, ambience === 'world' ? 0.5 : 0, ms);
+}
+
+/** Safe to call on every user gesture: everything is built exactly once, so loops can never stack. */
 export function initAudio() {
   if (ready) return;
   ready = true;
   for (const name of Object.keys(recipes)) {
-    if (name === 'ambient') continue;
+    if (LOOPS.includes(name)) continue;
     try {
       howls[name] = new Howl({ src: [encodeWav(recipes[name]())], format: ['wav'], volume: 0.8 });
     } catch (e) {
@@ -321,15 +375,29 @@ export function initAudio() {
     }
   }
   try {
-    ambientHowl = new Howl({ src: [encodeWav(recipes.ambient())], format: ['wav'], loop: true, volume: 0 });
-    ambientHowl.play();
-    ambientHowl.fade(0, 0.45, 4000);
+    const settle = (h: Howl, wanted: () => boolean) => () => {
+      if (!wanted() && h.volume() < 0.01) h.pause(); // a silent loop should not keep decoding
+    };
+    drumsHowl = new Howl({ src: [encodeWav(recipes.ambient())], format: ['wav'], loop: true, volume: 0, onload: () => applyAmbience(4000) });
+    drumsHowl.on('fade', settle(drumsHowl, () => ambience !== 'world'));
+    realmHowl = new Howl({ src: [encodeWav(recipes.realm())], format: ['wav'], loop: true, volume: 0, onload: () => applyAmbience(4000) });
+    realmHowl.on('fade', settle(realmHowl, () => ambience === 'world'));
   } catch (e) {
     console.warn('ambient failed', e);
   }
+  Howler.mute(muted);
+  applyAmbience(4000);
+}
+
+/** Cross-fade the background bed. Before audio is unlocked this only records the wish. */
+export function setAmbience(mode: Ambience) {
+  if (mode === ambience) return;
+  ambience = mode;
+  if (ready) applyAmbience(1800);
 }
 
 export function play(name: SoundName, volume = 1, rate = 1) {
+  if (LOOPS.includes(name)) return;
   const h = howls[name];
   if (!h) return;
   const id = h.play();
@@ -338,5 +406,11 @@ export function play(name: SoundName, volume = 1, rate = 1) {
 }
 
 export function setMuted(m: boolean) {
+  muted = m;
   Howler.mute(m);
+}
+
+/** Test hook: which loops are sounding. */
+export function audioStatus() {
+  return { ready, ambience, muted, drums: !!drumsHowl?.playing(), realm: !!realmHowl?.playing(), volumes: [drumsHowl?.volume() ?? 0, realmHowl?.volume() ?? 0] };
 }

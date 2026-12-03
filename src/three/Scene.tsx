@@ -8,6 +8,7 @@ import { Pieces } from './Pieces';
 import { World } from './World';
 import { Effects } from './Effects';
 import { cinema } from './cinema';
+import { BattleLife } from './battlelife/BattleLife';
 
 function fovFor(aspect: number) {
   return aspect < 0.9 ? 52 : 42;
@@ -29,12 +30,17 @@ function defaultView(aspect: number): { pos: THREE.Vector3; target: THREE.Vector
   };
 }
 
+/** Width of the War Chronicle column (plus its margin) that covers the right edge on wide screens. */
+const SIDE_PANEL = 324;
+
 function CameraRig() {
   const phase = useGame((s) => s.phase);
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const { camera, size } = useThree();
   const intro = useRef({ t: 1, start: 0, from: new THREE.Vector3(), fromTarget: new THREE.Vector3() });
   const titleAngle = useRef(0.6);
+  const shift = useRef(0);
+  const lastSize = useRef(0);
 
   useEffect(() => {
     if (phase === 'playing') {
@@ -59,10 +65,27 @@ function CameraRig() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size.width, size.height, camera]);
 
+  useEffect(
+    () => () => {
+      (camera as THREE.PerspectiveCamera).clearViewOffset();
+    },
+    [camera],
+  );
+
   useFrame((_, delta) => {
     const d = Math.min(delta, 0.05);
     const c = controls.current;
-    const view = defaultView(size.width / size.height);
+    // In battle on a wide screen the chronicle hides the right edge: slide the picture left so the whole board is clear.
+    const wantShift = phase !== 'title' && size.width > 900 ? SIDE_PANEL / 2 : 0;
+    if (shift.current !== wantShift || lastSize.current !== size.width * 10000 + size.height) {
+      const next = shift.current + (wantShift - shift.current) * Math.min(1, d * 3);
+      shift.current = Math.abs(next - wantShift) < 0.5 ? wantShift : next;
+      lastSize.current = size.width * 10000 + size.height;
+      const cam = camera as THREE.PerspectiveCamera;
+      if (shift.current === 0) cam.clearViewOffset();
+      else cam.setViewOffset(size.width, size.height, shift.current, 0, size.width, size.height);
+    }
+    const view = defaultView((size.width - 2 * wantShift) / size.height);
     if (phase === 'title') {
       titleAngle.current += d * 0.08;
       const r = 15;
@@ -140,6 +163,7 @@ export function Scene() {
           <Board />
           <Pieces />
           <Effects />
+          <BattleLife />
         </Shaker>
         <CameraRig />
       </Suspense>

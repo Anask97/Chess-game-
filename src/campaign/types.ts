@@ -72,6 +72,8 @@ export interface WorldLocation {
   chapter?: number;
   /** Location ids that must be conquered before this one unlocks. */
   requires?: string[];
+  /** Where a beaten host regroups: a safe point [x, z] on the approach, clear of patrols and water. */
+  retreat?: [number, number];
   blurb: string;
 }
 

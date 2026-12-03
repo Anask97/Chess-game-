@@ -245,10 +245,23 @@ export const useGame = create<State>((set, get) => {
     }
   };
 
+  /** What the chronicle needs to know about the battle being fought. */
+  const battleCtx = (): Chron.BattleCtx | undefined => {
+    const b = get().battle;
+    if (!b) return undefined;
+    const king = get().pieces.find((p) => p.color === 'b' && p.type === 'k' && !p.temp);
+    return {
+      scope: b.kind === 'free' || b.sourceId === 'throne' ? 'war' : b.kind,
+      commander: b.enemyCommander,
+      enemyKing: king?.short ?? b.enemyCommander,
+      title: b.title,
+    };
+  };
+
   const finish = async (gid: number, winner: Side | null, reason: string) => {
     const s = get();
     if (winner) {
-      chron(Chron.mateLine(winner), winner, 'mate');
+      chron(Chron.mateLine(winner, battleCtx()), winner, 'mate');
       announce({ kind: 'banner', text: 'Checkmate', side: winner }, 2600);
     } else {
       chron(`The war grinds to a halt — ${reason.toLowerCase()}.`, 'n', 'mate');
@@ -264,6 +277,7 @@ export const useGame = create<State>((set, get) => {
       s.sides.w.fallen.filter((f) => !f.temp).length,
       s.sides.b.fallen.filter((f) => !f.temp).length,
       s.sides.w.cardsPlayed + s.sides.b.cardsPlayed,
+      battleCtx(),
     );
     play(winner === 'b' ? 'defeat' : 'victory');
     set({ phase: 'over', result: { winner, reason, saga } });
@@ -308,7 +322,7 @@ export const useGame = create<State>((set, get) => {
       play('check');
       emitGameEvent({ type: 'check', attacker });
       announce({ kind: 'banner', text: 'Check', side: attacker }, 1500);
-      chron(Chron.checkLine(attacker), attacker, 'check');
+      chron(Chron.checkLine(attacker, battleCtx()), attacker, 'check');
       shake(0.12);
     }
   };

@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { setAmbience } from './audio/sound';
 import { Scene } from './three/Scene';
 import { useGame } from './store/gameStore';
 import { useCampaign } from './campaign/store';
@@ -18,6 +20,10 @@ export default function App() {
   const phase = useGame((s) => s.phase);
   const screen = useCampaign((s) => s.screen);
   const chess = screen === 'title' || screen === 'battle';
+  // one bed of sound per screen: drums on the board, wind and birdsong in the realm
+  useEffect(() => {
+    setAmbience(screen === 'world' ? 'world' : screen === 'battle' ? 'battle' : 'quiet');
+  }, [screen]);
   return (
     <div className="app">
       {chess && (
