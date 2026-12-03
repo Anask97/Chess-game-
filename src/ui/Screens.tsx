@@ -117,7 +117,7 @@ export function VictoryScreen() {
               <FallenList list={sides.w.fallen} side="w" />
               <FallenList list={sides.b.fallen} side="b" />
             </div>
-            <button className="btn btn-gold btn-big" onClick={start}>
+            <button className="btn btn-gold btn-big" onClick={() => start()}>
               New War
             </button>
           </motion.div>

@@ -27,6 +27,8 @@ import {
 import * as Chron from '../game/chronicle';
 import { chooseAiCard } from '../game/aiCards';
 import { requestAiMove } from '../game/aiClient';
+import { emitGameEvent } from '../game/events';
+import type { BattleConfig, Identity } from '../campaign/types';
 import { initAudio, play, setMuted, type SoundName } from '../audio/sound';
 import { flash, shake, slowMo } from '../three/cinema';
 import type {
@@ -71,6 +73,8 @@ export interface Pending {
 
 interface State {
   phase: 'title' | 'playing' | 'over';
+  /** The battle being fought (null on the title screen). */
+  battle: BattleConfig | null;
   gameId: number;
   fen: string;
   turn: Side;
@@ -98,7 +102,7 @@ interface State {
   chronicleOpen: boolean;
   drawFlash: number;
 
-  startGame: () => void;
+  startGame: (config?: BattleConfig) => void;
   backToTitle: () => void;
   clickSquare: (sq: Square) => void;
   hover: (id: string | null) => void;
@@ -113,21 +117,33 @@ interface State {
 
 const emptyShield = (): Shield => ({ fortifyId: null, divine: false });
 
-function newSide(): SideState {
+function newSide(startGold: number = BALANCE.startGold, extra: CardId[] = []): SideState {
   const deck = shuffle(DECK_LIST);
-  const hand = deck.splice(0, BALANCE.startHand).map((id) => ({ uid: `c${nid()}`, id }));
-  return { gold: BALANCE.startGold, goldEarned: 0, hand, deck, turnsTaken: 0, fallen: [], cardsPlayed: 0, captures: 0 };
+  const ids = [...extra.slice(0, BALANCE.handMax)];
+  while (ids.length < BALANCE.startHand) ids.push(deck.shift()!);
+  const hand = ids.map((id) => ({ uid: `c${nid()}`, id }));
+  return { gold: startGold, goldEarned: 0, hand, deck, turnsTaken: 0, fallen: [], cardsPlayed: 0, captures: 0 };
 }
 
-function initialPieces(): PieceState[] {
-  const c = new Chess();
+/** A battle FEN is usable if chess.js accepts it, White moves first and the game is not already over. */
+function battleFen(config?: BattleConfig | null): string {
+  const std = new Chess().fen();
+  if (!config?.fen) return std;
+  const c = safeLoad(config.fen);
+  if (!c || c.turn() !== 'w' || c.isGameOver()) return std;
+  return c.fen();
+}
+
+function initialPieces(fen?: string, roster?: Record<string, Identity>): PieceState[] {
+  const c = fen ? new Chess(fen) : new Chess();
   const dealers = { w: makeDealer('w'), b: makeDealer('b') };
   const out: PieceState[] = [];
   for (const sq of ALL_SQUARES) {
     const pc = c.get(sq);
     if (!pc) continue;
-    const ident = dealers[pc.color](pc.type);
-    out.push({ id: `${pc.color}${pc.type}${sq}`, type: pc.type, color: pc.color, square: sq, ...ident });
+    const id = `${pc.color}${pc.type}${sq}`;
+    const ident = roster?.[id] ?? dealers[pc.color](pc.type);
+    out.push({ id, type: pc.type, color: pc.color, square: sq, short: ident.short, name: ident.name, trait: ident.trait });
   }
   return out;
 }
@@ -197,6 +213,7 @@ export const useGame = create<State>((set, get) => {
       },
     }));
     pushFx({ kind: 'shatter', square: sq, color: victim.color, pieceType: victim.type, fire: cause === 'fire' });
+    emitGameEvent({ type: 'capture', victim, killer, cause, square: sq });
     const big = victim.type === 'q' || victim.type === 'r';
     slowMo(big ? 900 : 650, big ? 0.15 : 0.22);
     shake(big ? 0.45 : 0.3);
@@ -238,6 +255,7 @@ export const useGame = create<State>((set, get) => {
       announce({ kind: 'banner', text: reason }, 2600);
     }
     slowMo(1400, 0.3);
+    emitGameEvent({ type: 'gameover', winner, reason });
     set({ busy: true, aiThinking: false, selectedId: null, moveTargets: [], pending: null });
     await sleep(2600);
     if (get().gameId !== gid) return;
@@ -288,6 +306,7 @@ export const useGame = create<State>((set, get) => {
     const c = safeLoad(get().fen);
     if (c && c.inCheck()) {
       play('check');
+      emitGameEvent({ type: 'check', attacker });
       announce({ kind: 'banner', text: 'Check', side: attacker }, 1500);
       chron(Chron.checkLine(attacker), attacker, 'check');
       shake(0.12);
@@ -371,6 +390,7 @@ export const useGame = create<State>((set, get) => {
     }
 
     set({ turn: side, checkSide: checkSideOf(get().fen) });
+    emitGameEvent({ type: 'turn', side });
     if (side === 'w') {
       set({ busy: false, aiThinking: false });
     } else {
@@ -419,6 +439,7 @@ export const useGame = create<State>((set, get) => {
       pending: null,
     });
     const dur = moveDuration(from, to, mover.type) * 1000;
+    emitGameEvent({ type: 'move', piece: mover, from, to, capture: !!victimId, durationMs: dur });
     setTimeout(() => {
       if (get().gameId === gid) play('move', 1, mover.type === 'n' ? 0.9 : 1);
     }, dur * 0.85);
@@ -451,11 +472,12 @@ export const useGame = create<State>((set, get) => {
 
   const runAi = async (gid: number) => {
     set({ aiThinking: true, busy: true });
+    emitGameEvent({ type: 'aiThinking' });
     await sleep(700);
     if (!alive(gid)) return;
     // 1. Consider a card.
     const s = get();
-    const decision = chooseAiCard({
+    const decision = get().battle?.enemyCards === false ? null : chooseAiCard({
       fen: s.fen,
       pieces: s.pieces,
       hand: s.sides.b.hand,
@@ -476,7 +498,8 @@ export const useGame = create<State>((set, get) => {
     const st = get();
     const prot = [...protectedSquares(st.pieces, st.shields.w, 'w')];
     const t0 = performance.now();
-    const res = await requestAiMove(st.fen, prot, 3, 1700, st.frozen.w);
+    const depth = st.battle?.aiDepth ?? 3;
+    const res = await requestAiMove(st.fen, prot, depth, st.battle?.aiTimeMs ?? (depth >= 3 ? 1700 : 900), st.frozen.w);
     const elapsed = performance.now() - t0;
     if (elapsed < 500) await sleep(500 - elapsed);
     if (!alive(gid)) return;
@@ -639,6 +662,7 @@ export const useGame = create<State>((set, get) => {
     if (moveFrom && moveTo) set({ lastMove: { from: moveFrom, to: moveTo } });
     floater(side, -def.cost, def.name);
     announce({ kind: 'card', text: def.name, card: def.id, side });
+    emitGameEvent({ type: 'card', side, card: def.id });
     play('card', 0.8);
     setTimeout(() => play(sound), 250);
     fx.forEach((f) => setTimeout(() => pushFx(f), 350));
@@ -678,6 +702,7 @@ export const useGame = create<State>((set, get) => {
       .map((m) => ({ square: m.to, capture: !!m.captured }));
     set({ selectedId: p.id, moveTargets });
     play('select');
+    emitGameEvent({ type: 'select', piece: p });
   };
 
   const deny = (msg?: string) => {
@@ -735,6 +760,7 @@ export const useGame = create<State>((set, get) => {
   // ------------------------------------------------------------------ state
   return {
     phase: 'title',
+    battle: null,
     gameId: 0,
     fen: new Chess().fen(),
     turn: 'w',
@@ -762,17 +788,19 @@ export const useGame = create<State>((set, get) => {
     chronicleOpen: false,
     drawFlash: 0,
 
-    startGame: () => {
+    startGame: (config) => {
       initAudio();
       const gameId = get().gameId + 1;
-      const fen = new Chess().fen();
+      const battle = config ?? null;
+      const fen = battleFen(battle);
       set({
         phase: 'playing',
+        battle,
         gameId,
         fen,
         turn: 'w',
-        pieces: initialPieces(),
-        sides: { w: newSide(), b: newSide() },
+        pieces: initialPieces(fen, battle?.roster),
+        sides: { w: newSide(battle?.playerStartGold, battle?.playerExtraCards), b: newSide(battle?.enemyStartGold) },
         shields: { w: emptyShield(), b: emptyShield() },
         frozen: { w: false, b: false },
         selectedId: null,
@@ -792,8 +820,9 @@ export const useGame = create<State>((set, get) => {
         positions: { [posKey(fen)]: 1 },
         result: null,
       });
-      chron(Chron.openingLine(), 'n', 'opening');
-      announce({ kind: 'banner', text: 'To War!', side: 'w' }, 1800);
+      chron(battle?.intro ?? Chron.openingLine(), 'n', 'opening');
+      announce({ kind: 'banner', text: battle?.title ?? 'To War!', side: 'w' }, 1800);
+      emitGameEvent({ type: 'battleStart', battleId: battle?.id ?? null });
     },
 
     backToTitle: () => set((s) => ({ phase: 'title', gameId: s.gameId + 1, result: null, busy: true })),
