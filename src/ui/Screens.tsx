@@ -142,7 +142,7 @@ export function TitleScreen() {
               Lead the golden <b className="gold-t">Kingdom of Aurelia</b> against the iron <b className="crimson-t">Obsidian Dominion</b>. Every soldier
               has a name. Every death is remembered. Earn gold, hoard rare cards, and bend the war with steel and sorcery.
             </p>
-            <motion.button className="btn btn-gold btn-big" onClick={start} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.97 }}>
+            <motion.button className="btn btn-gold btn-big" onClick={() => start()} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.97 }}>
               Begin the War
             </motion.button>
             <div className="title-help">
